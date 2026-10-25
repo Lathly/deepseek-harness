@@ -13,6 +13,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { StreamableHttpConfig } from '@deepseek-ai/dsh-mcp-client'
 import { resolveReconnectPolicy, startConnection } from '@deepseek-ai/dsh-mcp-client/src/connection.ts'
@@ -137,6 +139,7 @@ async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolExecutor)
   return ctx
 }
 
@@ -165,14 +168,12 @@ function nextCallId(): ToolCallId {
   return ToolCallId(`streamable-http-${++callSeq}`)
 }
 
-async function executeTool(ctx: Context, name: string): Promise<{ isError: boolean; content: unknown }> {
-  const result = await ctx.tools.execute({
+async function executeTool(ctx: Context, name: string): Promise<ToolExecutionResult> {
+  const { results } = await ctx.tools.execute({
+    calls: [{ type: 'tool-call', id: nextCallId(), name, arguments: '{}' }],
     signal: new AbortController().signal,
-    callId: nextCallId(),
-    name,
-    arguments: {},
   })
-  return result
+  return results[0]!.result
 }
 
 // ---- Tests ----

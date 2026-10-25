@@ -10,6 +10,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Config } from '@deepseek-ai/dsh-mcp-client'
 import { ProtocolError } from '@modelcontextprotocol/client'
@@ -73,6 +75,7 @@ async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolExecutor)
   return ctx
 }
 
@@ -120,13 +123,12 @@ function nextCallId(): ToolCallId {
   return ToolCallId(`transport-failure-${++callSeq}`)
 }
 
-async function executeTool(ctx: Context, name: string): Promise<{ isError: boolean }> {
-  return ctx.tools.execute({
+async function executeTool(ctx: Context, name: string): Promise<ToolExecutionResult> {
+  const { results } = await ctx.tools.execute({
+    calls: [{ type: 'tool-call', id: nextCallId(), name, arguments: '{}' }],
     signal: testToolSignal,
-    callId: nextCallId(),
-    name,
-    arguments: {},
   })
+  return results[0]!.result
 }
 
 // ---- Tests ----
@@ -209,12 +211,11 @@ describe('transport failure regeneration', () => {
     const controller = new AbortController()
     controller.abort()
     mockCallTool.mockRejectedValue(fetchFailure('ECONNRESET'))
-    const failed = await ctx.tools.execute({
+    const { results } = await ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: nextCallId(), name: 'mcp__srv__remote', arguments: '{}' }],
       signal: controller.signal,
-      callId: nextCallId(),
-      name: 'mcp__srv__remote',
-      arguments: {},
-    }) as { isError: boolean }
+    })
+    const failed = results[0]!.result
     expect(failed.isError).toBe(true)
 
     expect(warns.some(line => line.includes('a tool call hit a transport failure'))).toBe(false)
@@ -267,7 +268,7 @@ describe('transport failure regeneration', () => {
 
   it('omits the report when the bridge options define no handler', async () => {
     const { infos } = captureLogs(ctx)
-    const client = new MockClient({ name: 'mock', version: '1' }, { listChanged: { tools: { onChanged: () => { /* no supervisor on this bridge */ } } }})
+    const client = new MockClient({ name: 'mock', version: '1' }, { listChanged: { tools: { onChanged: () => { /* no supervisor on this bridge */ } } } })
     const opts: ToolBridgeOptions = {
       registrationFailure: 'contain',
       serverName: 'srv',
