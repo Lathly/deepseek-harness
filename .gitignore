@@ -5,6 +5,26 @@ apps/desktop/.env.macos
 apps/desktop/*.p12
 node_modules/
 lib/
+# Compiled output a bare `tsc <file>` run leaves beside the sources it compiles.
+# The per-package projects set `outDir: lib/types`, so only an ad-hoc single-file
+# invocation lands here. It shadows the TypeScript sources at resolution time:
+# an emitted `.js` has the `const enum` values of `vendor/cordis` erased, so a
+# package resolved through it fails at runtime on `FiberState`. Listed below are
+# the hand-written declarations that live in `src/` and must stay tracked.
+packages/*/*/src/**/*.js
+vendor/*/src/**/*.js
+apps/*/src/**/*.js
+**/src/**/*.js.map
+**/src/**/*.d.ts.map
+**/src/**/*.d.ts
+!**/src/**/css-modules.d.ts
+!**/src/**/assets.d.ts
+!**/src/**/asset-imports.d.ts
+!**/src/**/vite-env.d.ts
+!**/src/**/use-sync-external-store.d.ts
+!**/src/**/ripgrep.d.ts
+!**/src/**/turndown-plugin-gfm.d.ts
+!**/src/**/styles.d.ts
 *.tsbuildinfo
 pnpm-debug.log
 .pnpm-store/
