@@ -130,7 +130,7 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 
 ### 工具执行内部细节
 
-工具调用向 SDK 提供原始名称、完整工具定义、JSON 参数、取消信号及配置的超时。SDK 负责协议校验、已声明输出 schema 的校验和现代协议请求 header。成功结果规范值为 `{ content: JsonValue[], structuredContent? }`，为编程调用方及 PTC 模式保留有效的 MCP JSON 块。MCP `isError` 结果会在图片持久化前抛出。桥接器在保存前校验整批图片；拒绝时将每张图片投影为诊断文本。
+工具调用向 SDK 提供原始名称、完整工具定义、JSON 参数、取消信号及配置的超时。SDK 负责协议校验、已声明输出 schema 的校验和现代协议请求 header。成功结果规范值为 `{ content: JsonValue[], structuredContent? }`，为编程调用方及 PTC 模式保留有效的 MCP JSON 块。MCP `isError` 结果会在图片持久化前抛出。桥接器在保存前校验整批图片；拒绝时将每张图片投影为诊断文本。对未声明 `resources` 能力的服务器，资源列表与模板列表直接返回空页而不调用 SDK，因为 SDK 的兜底逻辑会把诊断写到 stdout，而 ACP 配置档在 stdout 上传输 JSON-RPC。
 
 在 Streamable HTTP 行上，请求会经过一个按行有界的 undici dispatcher（header 与 body 均受限），因此沉默的服务器无法用运行时自身更大的 fetch 默认值拖住调用。调用内部的网络层拒绝——undici 的 `fetch failed` 包装或 cause 链中的网络族错误码——会上报给连接监督器，后者关闭该世代并让重连周期重新生成；协议层响应与被中止的调用不会上报。[中途调用传输故障 Agent Note](../../../.agents/notes/implemented/feature/2026-09-02-mcp-client-transport-failure-regeneration.zh.md) 拥有此决策。
 
