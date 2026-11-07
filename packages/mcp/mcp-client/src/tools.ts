@@ -14,7 +14,7 @@
 
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { ProtocolError, specTypeSchemas, type Client, type ImageContent } from '@modelcontextprotocol/client'
+import { specTypeSchemas, type Client, type ImageContent } from '@modelcontextprotocol/client'
 import type { Context } from '@deepseek-ai/cordis'
 import { isImageAdmissionError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
@@ -23,20 +23,24 @@ import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepse
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { describeError, McpLocalError } from './diagnostic.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
-  /** Whether a registry conflict is contained or rejects this synchronization. */
-  registrationFailure: 'contain' | 'throw'
   serverName: string
   toolCallTimeoutMs: number
+  /** Generation cancellation combined with each tool execution's signal. */
+  signal: AbortSignal
   /**
-   * Report a transport-level tool-call failure (a connection broken mid-call)
-   * so the supervisor can regenerate the connection. Protocol-level server
-   * responses and aborted calls are not reported.
+   * Remove secret values from tool-call failures before they reach callers.
+   * @param text - transport or protocol failure text, or MCP `isError` result text.
+   * @returns the text with secret values replaced.
    */
-  onTransportFailure?: (error: unknown) => void
+  redact?: (text: string) => string
 }
+
+/** Registration failed after the prior generation was removed and partial registrations were rolled back. */
+export class McpToolRegistrationError extends McpLocalError {}
 
 /** State for one sync generation: the current set of disposers keyed by public name. */
 export type ToolDisposers = Map<string, () => void>
@@ -93,28 +97,6 @@ export function publicToolName(serverName: string, rawName: string): string {
 }
 
 /**
- * Whether a failed tool call signals a connection broken mid-call. undici
- * wraps network failures as a `TypeError: fetch failed` whose cause chain
- * carries the socket or timeout error (`ECONN*`, `ENET*`, `UND_ERR*`); a
- * protocol-level server response (a ProtocolError) or any other rejection
- * does not.
- *
- * @param error - The rejection of a failed `tools/call` request.
- * @returns True when the connection itself is broken.
- */
-export function isTransportFailure(error: unknown): boolean {
-  if (error instanceof ProtocolError) return false
-  let current: unknown = error
-  while (current instanceof Error) {
-    if (current.name === 'TypeError' && current.message === 'fetch failed') return true
-    const code = (current.cause as { code?: unknown } | undefined)?.code
-    if (typeof code === 'string' && /^(UND_ERR|ECONN|ENET|EHOST|EPIPE|ETIMEDOUT)/.test(code)) return true
-    current = current.cause
-  }
-  return false
-}
-
-/**
  * Sync the MCP server's tool list into the harness ToolRuntime.
  *
  * Two phases keep the swap safe:
@@ -126,15 +108,18 @@ export function isTransportFailure(error: unknown): boolean {
  * 2. Swap: dispose the previous generation, register the new one. A registry
  *    conflict here can only mean a foreign registration squats on this
  *    server's `mcp__<serverName>__` namespace — the partial generation is
- *    rolled back (zero tools from this server) and logged. Initial strict
- *    synchronization may propagate the conflict so its parent transaction
- *    rejects; ordinary clients and later re-syncs return an empty map.
+ *    rolled back (zero tools from this server), logged, and rejected so the
+ *    supervisor closes the failed connection generation.
  *
  * @param client - Connected MCP Client instance used to list and call tools.
  * @param ctx - Cordis context providing the `tools` service for registration.
- * @param opts - Bridge options: server namespace and per-call timeout.
+ * @param opts - server namespace, call timeout, generation signal, and optional error formatter.
  * @param previous - Disposer map from the prior sync generation; disposed
  *   during the swap phase (only after the fetch phase succeeded).
+ * @param eligible - Judged again at the commit point, after the listing
+ *   settled: a sync whose generation was abandoned meanwhile (startup budget
+ *   elapsed, connection closed) publishes nothing and leaves `previous`
+ *   untouched.
  * @returns A map of registered public tool names to their unregister
  *   disposers — the exact set of live registrations owned by this server.
  */
@@ -143,12 +128,13 @@ export async function syncTools(
   ctx: Context,
   opts: ToolBridgeOptions,
   previous: ToolDisposers,
+  eligible: () => boolean = () => true,
 ): Promise<ToolDisposers> {
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, ToolDefinition>()
   const response = client.getServerCapabilities()?.tools === undefined
     ? { tools: [] }
-    : await client.listTools(undefined, { cacheMode: 'refresh' })
+    : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
     if (definitions.has(publicName)) {
@@ -165,21 +151,25 @@ export async function syncTools(
       taskRequired: tool.execution?.taskSupport === 'required',
       call: async (args, execution) => {
         try {
-          return await client.callTool(
+          const result = await client.callTool(
             { name: tool.name, arguments: args },
-            { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: tool },
+            { signal: AbortSignal.any([execution.signal, opts.signal]),
+              timeout: opts.toolCallTimeoutMs, toolDefinition: tool },
           )
+          if (result.isError !== true || opts.redact === undefined) return result
+          return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content as JsonValue[], tool.name)) }] }
         } catch (error) {
-          // A broken connection must regenerate; an aborted call or a
-          // protocol-level server response must not.
-          if (!execution.signal.aborted && isTransportFailure(error)) opts.onTransportFailure?.(error)
-          throw error
+          if (opts.redact === undefined) throw error
+          throw new Error(opts.redact(describeError(error)))
         }
       },
     }))
   }
 
-  // Phase 2: swap generations.
+  // Phase 2: swap generations — but only for a generation still entitled to
+  // publish. The listing above is the slow await an abandonment can overtake;
+  // state is published at its commit point or not at all.
+  if (!eligible()) return previous
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {
@@ -192,8 +182,7 @@ export async function syncTools(
     // sees either the full generation or none of it — never a partial set.
     for (const dispose of disposers.values()) dispose()
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
-    if (opts.registrationFailure === 'throw') throw error
-    return new Map()
+    throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
   return disposers
 }
