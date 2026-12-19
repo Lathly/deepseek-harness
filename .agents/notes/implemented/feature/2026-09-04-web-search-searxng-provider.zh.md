@@ -36,4 +36,4 @@ web 能力 seam 中每个随发的搜索 provider 都需要供应商 key:`dsh-we
 
 ## 相关
 
-- [Web 能力 seam 决策](../architecture/2026-06-24-web-capability-seam.zh.md)
+- [Web 能力 seam 决策](../../archived/architecture/2026-06-24-web-capability-seam.md)

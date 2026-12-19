@@ -103,7 +103,7 @@ provider 失败——HTTP 错误、网络故障、不可解析或形状错误的
 - [dsh-web](../web/README.zh.md) — 本 provider 注册其中的 web 服务。
 - [dsh-tool-web](../tool-web/README.zh.md) — 渲染本 provider 来源的模型面向 `web_search` 工具。
 - [生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-web-search-searxng) — 每个可接受配置字段及其来源声明。
-- [Web 能力 seam 决策](../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.zh.md) — 为什么搜索与抓取共享同一 provider 选择服务。
+- [Web 能力 seam 决策](../../../.agents/notes/archived/architecture/2026-06-24-web-capability-seam.md) — 为什么搜索与抓取共享同一 provider 选择服务。
 
 -----
 

@@ -36,4 +36,4 @@ Unit: mapping, availability, request shape, abort and error handling, a redirect
 
 ## Related
 
-- [Web capability seam decision](../architecture/2026-06-24-web-capability-seam.md)
+- [Web capability seam decision](../../archived/architecture/2026-06-24-web-capability-seam.md)
