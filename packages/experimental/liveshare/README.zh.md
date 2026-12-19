@@ -100,7 +100,7 @@ Web 和桌面端的对话框都向 Host 轮询登录状态。Host 直接从 Rela
 对话中的本地图片同样跟随可见性。assistant 消息用 Markdown 图片语法展示所有者机器上的文件时（如 `![chart](/tmp/chart.png)`），查看页也能显示：页面经 `liveshareViewer/image` 调用读取字节，由所有者的读取处理程序自行应答，不经过 Gateway。只有当读者可见的会话（共享源会话或读者自己的分叉）中有 assistant 消息把该路径显示为图片（按 Chat 渲染器的 Markdown 语法判定，代码片段或转义的图片语法不算）、文件开头字节是 PNG、JPEG、GIF、WebP 或 AVIF、且不超过所有者的附件图片字节上限时，所有者才会返回该文件。相对路径与页面一致，按该会话当前的工作目录解析。其他路径一律拒绝，包括只在用户消息或普通链接里出现的路径。
 
 
-可分享给 viewer 的方法是已安装插件注册的 Remote 方法，由 Host 的 Typert registry 在 [`shareable-catalog.ts`](src/host/shareable-catalog.ts) 动态枚举。DSH 核心服务命名空间被排除（[`EXCLUDED_SHARE_NAMESPACES`](src/host/shareable-catalog.ts) 列出这些命名空间），插件管理器报告为核心 profile bundle 组件的插件也被排除；其他用户安装的插件和 DSH 实验性插件保留。所有者可以一次性开放全部已安装插件，也可以按插件设为不可用、全部方法或部分方法。这里没有读写之分：只有当前目录与该 share 的策略同时点名某个方法、且资源对读者可见时，该方法才可被调用。插件管理器报告 bundle 列表之前目录为空，因此没有插件管理器的 Host 不向 viewer 开放任何插件方法。viewer 授权判断从内存读取目录，从不读取包文件（[读取路径](../../../.agents/notes/implemented/architecture/2026-11-28-liveshare-viewer-offer-read-path.zh.md)）。
+可分享给 viewer 的方法是已安装插件注册的 Remote 方法，由 Host 的 Typert registry 在 [`shareable-catalog.ts`](src/host/shareable-catalog.ts) 动态枚举。DSH 核心服务命名空间被排除（[`EXCLUDED_SHARE_NAMESPACES`](src/host/shareable-catalog.ts) 列出这些命名空间），插件管理器报告为核心 profile bundle 组件的插件也被排除；其他用户安装的插件和 DSH 实验性插件保留。所有者可以一次性开放全部已安装插件，也可以按插件设为不可用、全部方法或部分方法。这里没有读写之分：只有当前目录与该 share 的策略同时点名某个方法、且资源对读者可见时，该方法才可被调用。插件管理器报告 bundle 列表之前目录为空，因此没有插件管理器的 Host 不向 viewer 开放任何插件方法。viewer 授权判断从内存读取目录，从不读取包文件。
 
 Owner Gateway 按调用指明的 Session 与工作区判定每次调用，并拒绝目标缺失或无效的调用。查看页的会话列表和工作区成员裁剪为源会话及该查看者自己的分叉会话。页面从读者的访问快照读取每个会话自己的答案，因此切换选择不会把前一会话的权限带过去。未知或无法读取的模式默认拒绝。Owner 为源会话与分叉会话调用重新检查准入；撤权会取消受影响的调用和流，分享准入收窄时只停止由查看者发起的正在运行轮次。页面区分认证、访问、过期、停止分享、所有者离线和传输失败，仅重试明确分类为可重试的失败。
 
@@ -131,7 +131,7 @@ Fork 请求绑定主体、分享、源会话、操作身份和已完成前缀。
 
 可选 `share-access-state` 帧及鉴权请求列表响应提供完整、带版本的 Liveshare 服务端授权。Host 独立保留 Owner 选择的模式，执行时使用两者中较窄的模式。所有完整请求列表读取，包括管理读取，都应用同一版本与 generation 校验；缺失授权使准入失效。首次发现撤权的请求收到 `403 viewer-not-authorized`，其它已撤权工作被取消。`share-viewer` 策略及 `agent/pre-step` 将接收 Session 绑定到分享源会话或该主体记录的分叉会话。排队外部输入在重启后仍刷新授权；已删除分享不能授权恢复的 Inbox 输入。快照字段见 [共享协议参考](../liveshare-protocol/README.zh.md)。
 
-查看流属于打开它的主体。通知与控制投影只暴露源会话及该主体的分叉会话；交互审批与提问留在 Host。`forkLineage` 是 LiveShare 自有 UI 投影，不是授权。读者访问快照中的逐会话 grant 独立于展示谱系，决定页面是否提供提示词与停止。
+查看流属于打开它的主体。通知与控制投影只暴露源会话及该主体的分叉会话；交互审批与提问留在 Host。查看者通过 `session/events` 读取历史。会话列表、follow 快照和 control 基线通过 `forkLineage` UI 投影标记查看者自己的分叉会话。读者访问快照中的逐会话 grant 独立于展示谱系，决定页面是否提供提示词与停止。
 
 外部 Liveshare 服务端的服务、存储、OAuth 提供方和部署保持独立归属。仅涉及 Owner 的测试位于本包；启动两端完整产品的测试留在上层 Liveshare 服务端集成中。
 
@@ -143,8 +143,6 @@ Fork 请求绑定主体、分享、源会话、操作身份和已完成前缀。
 ## 延伸阅读
 
 - [LiveShare 子系统](../../../docs/subsystems/liveshare.zh.md)
-- [Owner 决策记录](../../../.agents/notes/implemented/feature/2026-09-13-liveshare-protocol-and-owner-surfaces.zh.md)
-- [单一宿主认领房主状态](../../../.agents/notes/implemented/feature/2026-11-11-liveshare-owner-state-host-claim.zh.md)
 - [Web 组合包](../../bundle/web-app/README.zh.md)
 
 -----

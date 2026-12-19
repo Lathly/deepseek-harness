@@ -1,14 +1,7 @@
 /**
- * Materialization of one provider route's model catalog. The installed pi-ai
- * catalog supplies defaults keyed by model id, and a profile's own model
- * entries override them field by field, so a route naming a catalog provider
- * stays configuration-free while a route pi-ai has never heard of is fully
- * describable from `cordis.patch.yml`.
- *
- * Strict resolution rejects unserviceable models before settings writes.
- * Deferred resolution retains their diagnostics so stored catalog drift does
- * not prevent inspection, repair, or requests to independently valid models.
- *
+ * Merges profile overrides with installed model defaults. Validate before saving changes. Stored invalid
+ * entries retain diagnostics without blocking valid models on the same route.
+ * @see [Resolve the model catalog](../README.md#resolve-the-model-catalog)
  * @module dsh-llm-pi-ai/catalog
  */
 
@@ -274,7 +267,7 @@ export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | n
  * sets them. The gateway in front of the model decides whether their request
  * forms are accepted, and a model the installed catalog does not list has no
  * entry to inherit them from on any route
- * ([rationale](../../../../.agents/notes/implemented/architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md)).
+ * ([rationale](../../../../.agents/notes/archived/architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md)).
  */
 type CompatDisposition = 'offer' | 'withhold'
 
